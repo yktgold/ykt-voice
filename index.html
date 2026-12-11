@@ -1,1 +1,400 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#240404">
+  <title>Voice Control - YKT Party 2027</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Prompt', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100dvh;
+      background: radial-gradient(circle at top, #5a0b0b 0%, #240404 60%, #120101 100%);
+      color: #fff; padding: 20px; padding-bottom: max(20px, env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .header {
+      width: 100%; max-width: 680px; display: flex; justify-content: space-between;
+      align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 2px solid #d4af37;
+      padding-bottom: 12px; margin-bottom: 24px;
+    }
+    .header h1 { margin: 0; font-size: 19px; color: #ffd700; }
+    .nav-links a {
+      background: #3d0000; color: #ffd700; border: 1px solid #d4af37;
+      padding: 6px 12px; border-radius: 8px; text-decoration: none; font-size: 12px; font-weight: 600;
+    }
+    .card {
+      width: 100%; max-width: 680px; background: #2b0808; border: 2px solid #d4af37;
+      border-radius: 18px; padding: 28px 22px; text-align: center;
+      box-shadow: 0 14px 36px rgba(0,0,0,.55);
+    }
+    .hint { color: #f5deb3; font-size: 14px; line-height: 1.65; margin-bottom: 24px; }
+    .ptt-btn {
+      width: 168px; height: 168px; border-radius: 50%; border: 4px solid #ffd700;
+      background: linear-gradient(145deg, #b30000, #590000); color: #fff; font-size: 16px;
+      font-weight: 700; cursor: pointer; display: inline-flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 6px;
+      box-shadow: 0 0 24px rgba(255,215,0,.35); transition: transform .15s, background .15s, box-shadow .15s;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .ptt-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .ptt-btn .mic-icon { font-size: 40px; line-height: 1; }
+    .ptt-btn.recording {
+      transform: scale(1.05); background: linear-gradient(145deg,#ff3b3b,#990000);
+      border-color: #fff; box-shadow: 0 0 36px rgba(255,75,75,.9), 0 0 18px rgba(255,215,0,.8);
+    }
+    .status-box {
+      margin-top: 22px; background: #180303; border: 1px solid rgba(212,175,55,.45);
+      border-radius: 12px; padding: 14px 16px; text-align: left; font-size: 14px; line-height: 1.7;
+      overflow-wrap: anywhere;
+    }
+    .status-label { color: #ffd700; font-weight: 600; }
+    .manual-row {
+      margin-top: 16px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+    }
+    .manual-row input {
+      flex: 1; min-width: 220px; max-width: 420px; padding: 10px 12px;
+      border-radius: 8px; border: 1px solid #d4af37; background: #180303; color: #fff; font-size: 14px;
+    }
+    .manual-row button, .secondary-btn {
+      padding: 10px 16px; border-radius: 8px; border: 1px solid #ffd700;
+      background: linear-gradient(135deg,#ffd700,#b8860b); color: #2b0000;
+      font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .secondary-btn { margin-top: 12px; background: #3d0000; color: #ffd700; }
+    .ok { color: #8df0a5; } .warn { color: #ffd36a; } .bad { color: #ff9292; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🎙️ Voice Control — สั่งงานด้วยเสียง</h1>
+    <div class="nav-links">
+      <a id="openShowLink" href="#" target="_blank" rel="noopener">🖥️ เปิดหน้า Show.html</a>
+    </div>
+  </div>
 
+  <div class="card">
+    <div class="hint">
+      <strong>กดปุ่มค้างไว้เพื่อพูด</strong> แล้ว <strong>ปล่อยปุ่มเพื่อส่งคำสั่ง</strong><br>
+      ตัวอย่าง: <em>“แสดงจำนวนคนที่มาร่วมงานทั้งหมด”</em>, <em>“แสดงพนักงานคนที่ 5 ถึงคนที่ 10”</em> หรือ <em>“สุ่มพนักงาน 3 คน”</em>
+    </div>
+
+    <button type="button" class="ptt-btn" id="btnHoldMic" aria-label="กดค้างเพื่อพูด">
+      <span class="mic-icon">🎤</span>
+      <span id="btnMicText">กดค้างเพื่อพูด</span>
+    </button>
+
+    <div>
+      <button type="button" class="secondary-btn" id="btnTestMic">ตรวจสอบไมโครโฟน</button>
+    </div>
+
+    <div class="status-box" aria-live="polite">
+      <div><span class="status-label">สถานะ:</span> <span id="voiceStatus">พร้อมใช้งาน</span></div>
+      <div><span class="status-label">ไมโครโฟน:</span> <span id="micStatus">ยังไม่ได้ตรวจสอบ</span></div>
+      <div><span class="status-label">คำพูดที่ได้ยิน:</span> <span id="transcriptText">-</span></div>
+      <div><span class="status-label">ผลการทำงาน:</span> <span id="actionResult">-</span></div>
+    </div>
+
+    <div class="manual-row">
+      <input type="text" id="manualCommandInput" placeholder="พิมพ์คำสั่ง เช่น แสดงพนักงานคนที่ 5 ถึงคนที่ 10" autocomplete="off">
+      <button type="button" id="btnSendCommand">ส่งคำสั่ง</button>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    // เปลี่ยนเป็น URL /exec ของ Google Apps Script Web App ของคุณ
+    const APPS_SCRIPT_EXEC_URL = 'https://script.google.com/macros/s/AKfycbywTF9anPqGx3CBb4YXyUSk7p0Nnnmauy5EWwPhMc6lkat5HW1To_EtMBuyrjSUxCE2/exec';
+
+    const $ = id => document.getElementById(id);
+    $('openShowLink').href = APPS_SCRIPT_EXEC_URL + '?page=Show.html';
+
+    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isHolding = false;
+    let isRecognizing = false;
+    let recognitionStartPending = false;
+    let shouldFinalize = false;
+    let hasProcessed = false;
+    let latestTranscript = '';
+    let activePointerId = null;
+
+    function setVoiceStatus(msg) { $('voiceStatus').textContent = msg; }
+    function setMicStatus(msg, cls) {
+      $('micStatus').textContent = msg;
+      $('micStatus').className = cls || '';
+    }
+    function setActionResult(msg) { $('actionResult').textContent = msg; }
+
+    function resetMicButton() {
+      $('btnHoldMic').classList.remove('recording');
+      $('btnMicText').textContent = 'กดค้างเพื่อพูด';
+    }
+
+    async function testMicrophone() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setMicStatus('เบราว์เซอร์ไม่รองรับ getUserMedia', 'bad');
+        return;
+      }
+      $('btnTestMic').disabled = true;
+      setMicStatus('กำลังขอสิทธิ์ใช้ไมโครโฟน...', 'warn');
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const track = stream.getAudioTracks()[0];
+        setMicStatus('เชื่อมต่อไมค์ได้: ' + (track && track.label ? track.label : 'ไมโครโฟน'), 'ok');
+      } catch (err) {
+        setMicStatus('เปิดไมค์ไม่ได้ [' + err.name + ': ' + err.message + ']', 'bad');
+      } finally {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        $('btnTestMic').disabled = false;
+      }
+    }
+
+    function initSpeech() {
+      if (!SpeechRecognitionAPI) {
+        setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition สามารถพิมพ์คำสั่งด้านล่างได้');
+        return false;
+      }
+      recognition = new SpeechRecognitionAPI();
+      recognition.lang = 'th-TH';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isRecognizing = true;
+        recognitionStartPending = false;
+        setVoiceStatus('กำลังฟังเสียงภาษาไทย — ปล่อยปุ่มเพื่อส่งคำสั่ง');
+        if (!isHolding && shouldFinalize) {
+          try { recognition.stop(); } catch (e) {}
+        }
+      };
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        let finalStr = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) finalStr += t + ' ';
+          else interim += t + ' ';
+        }
+        if (finalStr.trim()) {
+          latestTranscript = (latestTranscript + ' ' + finalStr).replace(/\s+/g, ' ').trim();
+        }
+        const preview = (latestTranscript + ' ' + interim).replace(/\s+/g, ' ').trim();
+        if (preview) $('transcriptText').textContent = preview;
+      };
+
+      recognition.onerror = (event) => {
+        isRecognizing = false;
+        recognitionStartPending = false;
+        isHolding = false;
+        shouldFinalize = false;
+        resetMicButton();
+        setVoiceStatus('ข้อผิดพลาดจากระบบรู้จำเสียง: ' + (event.error || 'unknown'));
+      };
+
+      recognition.onend = () => {
+        isRecognizing = false;
+        recognitionStartPending = false;
+        if (shouldFinalize && !hasProcessed) {
+          shouldFinalize = false;
+          const clean = latestTranscript.trim();
+          $('transcriptText').textContent = clean || '-';
+          hasProcessed = true;
+          if (!clean) {
+            setVoiceStatus('ไม่พบข้อความเสียง กรุณาลองพูดใหม่');
+            return;
+          }
+          runCommandFromText(clean);
+        } else if (!isHolding) {
+          setVoiceStatus('พร้อมใช้งาน');
+        }
+      };
+      return true;
+    }
+
+    function startHoldSpeak(e) {
+      if (e) e.preventDefault();
+      if (isHolding || isRecognizing || recognitionStartPending) return;
+      if (!recognition && !initSpeech()) return;
+
+      isHolding = true;
+      hasProcessed = false;
+      shouldFinalize = false;
+      latestTranscript = '';
+      $('transcriptText').textContent = '-';
+      setActionResult('-');
+      $('btnHoldMic').classList.add('recording');
+      $('btnMicText').textContent = 'ปล่อยปุ่มเพื่อส่ง';
+      setVoiceStatus('กำลังเริ่มไมโครโฟน...');
+
+      try {
+        recognitionStartPending = true;
+        recognition.start();
+      } catch (err) {
+        recognitionStartPending = false;
+        isHolding = false;
+        resetMicButton();
+        setVoiceStatus('เริ่มรับเสียงไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    function stopHoldSpeak(e) {
+      if (e) e.preventDefault();
+      if (!isHolding) return;
+      isHolding = false;
+      resetMicButton();
+
+      if (recognitionStartPending && !isRecognizing) {
+        shouldFinalize = true;
+        setVoiceStatus('รอระบบเริ่มรับเสียงเพื่อปิดไมโครโฟน...');
+        return;
+      }
+      if (isRecognizing && recognition) {
+        shouldFinalize = true;
+        setVoiceStatus('กำลังปิดรับเสียงและส่งคำสั่ง...');
+        try { recognition.stop(); } catch (err) { shouldFinalize = false; }
+      }
+    }
+
+    // คง logic แปลงตัวเลขและคำสั่งเหมือนเดิม
+    const THAI_NUM_WORDS = {
+      'ศูนย์': 0, 'หนึ่ง': 1, 'เอ็ด': 1, 'สอง': 2, 'ยี่': 2,
+      'สาม': 3, 'สี่': 4, 'ห้า': 5, 'หก': 6, 'เจ็ด': 7,
+      'แปด': 8, 'เก้า': 9, 'สิบ': 10, 'ร้อย': 100
+    };
+
+    function parseThaiNumber(text) {
+      const value = String(text || '').trim();
+      const digitMatch = value.match(/\d+/);
+      if (digitMatch) return parseInt(digitMatch[0], 10);
+      const tokens = value.match(/ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย/g);
+      if (!tokens || !tokens.length) return null;
+      let total = 0, current = 0;
+      for (const token of tokens) {
+        if (token === 'สิบ') current = (current === 0 ? 1 : current) * 10;
+        else if (token === 'ร้อย') current = (current === 0 ? 1 : current) * 100;
+        else current += THAI_NUM_WORDS[token];
+      }
+      total += current;
+      return total > 0 ? total : null;
+    }
+
+    function parseCommandLocal(rawText) {
+      const text = String(rawText || '').replace(/,/g, '').trim();
+      if (!text) return null;
+      if ((text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
+          (text.includes('ร่วมงาน') || text.includes('มาร่วม') || text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
+          !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม') && !text.includes('ถึง')) {
+        return { type: 'total', spokenText: text };
+      }
+      if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
+        return { type: 'least_dept', spokenText: text };
+      }
+      if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') || text.includes('มากสุด') || text.includes('เยอะสุด'))) {
+        return { type: 'top_dept', spokenText: text };
+      }
+      const rangeMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย]+)\s*(?:ถึง|จนถึง|-|–)\s*(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย]+)/);
+      if (rangeMatch) {
+        const fromOrder = parseThaiNumber(rangeMatch[1]);
+        const toOrder = parseThaiNumber(rangeMatch[2]);
+        if (fromOrder && toOrder) return { type: 'range', fromOrder, toOrder, spokenText: text };
+      }
+      if (text.includes('สุ่ม')) {
+        return { type: 'random', count: parseThaiNumber(text) || 1, spokenText: text };
+      }
+      const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
+      if (nameMatch && nameMatch[1]) {
+        const nameQuery = nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim();
+        if (nameQuery) return { type: 'name', nameQuery, spokenText: text };
+      }
+      const orderMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย\s]+)/);
+      if (orderMatch && orderMatch[1]) {
+        const orderNum = parseThaiNumber(orderMatch[1]);
+        if (orderNum) return { type: 'order', orderNumber: orderNum, spokenText: text };
+      }
+      const standaloneNum = parseThaiNumber(text);
+      if (standaloneNum && text.replace(/\d+/g, '').trim().length <= 6) {
+        return { type: 'order', orderNumber: standaloneNum, spokenText: text };
+      }
+      return { type: 'ai', spokenText: text };
+    }
+
+    async function runCommandFromText(rawText) {
+      const clean = String(rawText || '').trim();
+      if (!clean) {
+        setActionResult('กรุณาพูดหรือพิมพ์คำสั่งก่อน');
+        return;
+      }
+      $('transcriptText').textContent = clean;
+      const cmd = parseCommandLocal(clean);
+      if (!cmd) {
+        setActionResult('ไม่เข้าใจคำสั่ง');
+        return;
+      }
+
+      setVoiceStatus('กำลังส่งคำสั่งไปยัง Apps Script...');
+      setActionResult('กำลังประมวลผล: ' + clean);
+
+      try {
+        // ใช้ text/plain เพื่อหลีกเลี่ยง CORS preflight บน Apps Script Web App
+        const res = await fetch(APPS_SCRIPT_EXEC_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ cmd })
+        });
+        const data = await res.json();
+        setVoiceStatus('พร้อมใช้งาน');
+        if (data && data.success) {
+          const p = data.payload || {};
+          setActionResult('ส่งคำสั่งสำเร็จ: ' + (p.titleText || clean));
+        } else {
+          setActionResult('แจ้งเตือน: ' + (data && data.message ? data.message : 'ไม่สำเร็จ'));
+        }
+      } catch (err) {
+        setVoiceStatus('เชื่อมต่อ Apps Script ไม่สำเร็จ');
+        setActionResult('เกิดข้อผิดพลาด: ' + err.message);
+      }
+    }
+
+    const btnHold = $('btnHoldMic');
+    btnHold.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
+      try { btnHold.setPointerCapture(e.pointerId); } catch (_) {}
+      startHoldSpeak(e);
+    });
+
+    function releaseHold(e) {
+      if (activePointerId === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+      const id = activePointerId;
+      activePointerId = null;
+      stopHoldSpeak(e);
+      try { if (btnHold.hasPointerCapture(id)) btnHold.releasePointerCapture(id); } catch (_) {}
+    }
+
+    btnHold.addEventListener('pointerup', releaseHold);
+    btnHold.addEventListener('pointercancel', releaseHold);
+    btnHold.addEventListener('lostpointercapture', () => {
+      if (activePointerId !== null) releaseHold({ pointerId: activePointerId });
+    });
+
+    $('btnTestMic').addEventListener('click', testMicrophone);
+    $('btnSendCommand').addEventListener('click', () => runCommandFromText($('manualCommandInput').value));
+    $('manualCommandInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runCommandFromText(e.target.value);
+      }
+    });
+
+    initSpeech();
+  </script>
+</body>
+</html>
