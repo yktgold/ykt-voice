@@ -77,7 +77,7 @@
   <div class="card">
     <div class="hint">
       <strong>กดปุ่มค้างไว้เพื่อพูด</strong> แล้ว <strong>ปล่อยปุ่มเพื่อส่งคำสั่ง</strong><br>
-      ตัวอย่าง: <em>“แสดงจำนวนคนที่มาร่วมงานทั้งหมด”</em>, <em>“แสดงพนักงานคนที่ 5 ถึงคนที่ 10”</em> หรือ <em>“สุ่มพนักงาน 3 คน”</em>
+      ตัวอย่าง: <em>“แสดงจำนวนคนที่มาร่วมงานทั้งหมด”</em>, <em>“แสดงลำดับที่ 1 ถึง 10”</em>, <em>“แสดงลำดับที่ 1, 10, 35”</em> หรือ <em>“แสดงลำดับสุดท้าย”</em>
     </div>
 
     <button type="button" class="ptt-btn" id="btnHoldMic" aria-label="กดค้างเพื่อพูด">
@@ -97,7 +97,7 @@
     </div>
 
     <div class="manual-row">
-      <input type="text" id="manualCommandInput" placeholder="พิมพ์คำสั่ง เช่น แสดงพนักงานคนที่ 5 ถึงคนที่ 10" autocomplete="off">
+      <input type="text" id="manualCommandInput" placeholder="พิมพ์คำสั่ง เช่น แสดงลำดับที่ 1, 10, 35 หรือ แสดงลำดับสุดท้าย" autocomplete="off">
       <button type="button" id="btnSendCommand">ส่งคำสั่ง</button>
     </div>
   </div>
@@ -118,7 +118,7 @@
     let shouldFinalize = false;
     let hasProcessed = false;
     let latestFinalTranscript = '';
-    let latestAnyTranscript = '';
+    let latestInterimTranscript = '';
     let activePointerId = null;
     let stopTimer = null;
 
@@ -141,6 +141,10 @@
       $('btnMicText').textContent = 'กดค้างเพื่อพูด';
     }
 
+    function getCurrentTranscript() {
+      return (latestFinalTranscript + ' ' + latestInterimTranscript).replace(/\s+/g, ' ').trim();
+    }
+
     function destroyRecognition() {
       clearStopTimer();
       if (recognition) {
@@ -157,7 +161,7 @@
 
     function submitSpokenResult() {
       if (hasProcessed) return;
-      const clean = (latestFinalTranscript || latestAnyTranscript || '').replace(/\s+/g, ' ').trim();
+      const clean = getCurrentTranscript();
       $('transcriptText').textContent = clean || '-';
 
       if (!clean) {
@@ -200,14 +204,15 @@
       const rec = new SpeechRecognitionAPI();
       rec.lang = 'th-TH';
       rec.interimResults = true;
-      rec.continuous = false;
+      // รับเสียงต่อเนื่องระหว่างกดปุ่มค้าง เพื่อไม่ให้ตัดจบตอนเว้นวรรคพูด
+      rec.continuous = true;
       rec.maxAlternatives = 1;
 
       rec.onstart = () => {
         if (rec !== recognition) return;
         isRecognizing = true;
         recognitionStartPending = false;
-        setVoiceStatus('กำลังฟังเสียงภาษาไทย — ปล่อยปุ่มเพื่อส่งคำสั่ง');
+        setVoiceStatus('กำลังฟังเสียงภาษาไทย (พูดเว้นวรรคได้) — ปล่อยปุ่มเพื่อส่งคำสั่ง');
 
         if (!isHolding && shouldFinalize) {
           clearStopTimer();
@@ -221,19 +226,22 @@
 
       rec.onresult = (event) => {
         if (rec !== recognition) return;
-        let interim = '';
-        let finalStr = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const t = event.results[i][0]?.transcript || '';
-          if (event.results[i].isFinal) finalStr += t + ' ';
-          else interim += t + ' ';
+        let finalChunks = [];
+        let interimChunks = [];
+
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = (result[0] && result[0].transcript) ? String(result[0].transcript).trim() : '';
+          if (!text) continue;
+          if (result.isFinal) finalChunks.push(text);
+          else interimChunks.push(text);
         }
-        if (finalStr.trim()) {
-          latestFinalTranscript = (latestFinalTranscript + ' ' + finalStr).replace(/\s+/g, ' ').trim();
-        }
-        const preview = (latestFinalTranscript + ' ' + interim).replace(/\s+/g, ' ').trim();
+
+        latestFinalTranscript = finalChunks.join(' ').replace(/\s+/g, ' ').trim();
+        latestInterimTranscript = interimChunks.join(' ').replace(/\s+/g, ' ').trim();
+
+        const preview = getCurrentTranscript();
         if (preview) {
-          latestAnyTranscript = preview;
           $('transcriptText').textContent = preview;
         }
       };
@@ -241,7 +249,7 @@
       rec.onerror = (event) => {
         if (rec !== recognition) return;
         const code = event.error || 'unknown';
-        const hadText = Boolean((latestFinalTranscript || latestAnyTranscript || '').trim());
+        const hadText = Boolean(getCurrentTranscript());
         const wasFinalizing = shouldFinalize;
 
         destroyRecognition();
@@ -249,8 +257,12 @@
         shouldFinalize = false;
         resetMicButton();
 
-        // บน iOS/Safari บางครั้งหยุดรับเสียงและยิง aborted หลังจับคำพูดได้แล้ว
         if (code === 'aborted' && (wasFinalizing || hadText) && !hasProcessed) {
+          submitSpokenResult();
+          return;
+        }
+
+        if ((code === 'no-speech' || code === 'aborted') && hadText && !hasProcessed) {
           submitSpokenResult();
           return;
         }
@@ -262,12 +274,24 @@
       rec.onend = () => {
         if (rec !== recognition) return;
         clearStopTimer();
-        recognition = null;
         isRecognizing = false;
         recognitionStartPending = false;
+
+        // หากยังกดปุ่มค้างอยู่แต่เบราว์เซอร์เผลอตัดจบ ให้เริ่มฟังต่ออัตโนมัติจนกว่าจะปล่อยปุ่ม
+        if (isHolding && !shouldFinalize && !hasProcessed) {
+          try {
+            const nextRec = createFreshRecognition();
+            recognition = nextRec;
+            recognitionStartPending = true;
+            nextRec.start();
+            return;
+          } catch (_) {}
+        }
+
+        recognition = null;
         resetMicButton();
 
-        if (!isHolding && (shouldFinalize || latestAnyTranscript.trim() || latestFinalTranscript.trim())) {
+        if (!isHolding && (shouldFinalize || Boolean(getCurrentTranscript()))) {
           shouldFinalize = false;
           submitSpokenResult();
         } else if (!isHolding) {
@@ -292,7 +316,7 @@
       hasProcessed = false;
       shouldFinalize = false;
       latestFinalTranscript = '';
-      latestAnyTranscript = '';
+      latestInterimTranscript = '';
       $('transcriptText').textContent = '-';
       setActionResult('-');
       $('btnHoldMic').classList.add('recording');
@@ -325,7 +349,7 @@
           if (!isHolding && shouldFinalize && recognition) {
             try { recognition.stop(); } catch (_) { submitSpokenResult(); }
           }
-        }, 400);
+        }, 450);
         return;
       }
 
@@ -336,7 +360,7 @@
           if (recognition && isRecognizing) {
             try { recognition.stop(); } catch (_) { submitSpokenResult(); }
           }
-        }, 180);
+        }, 250);
       } else {
         submitSpokenResult();
       }
@@ -348,59 +372,108 @@
       'แปด': 8, 'เก้า': 9, 'สิบ': 10, 'ร้อย': 100
     };
 
-    function parseThaiNumber(text) {
-      const value = String(text || '').trim();
+    function parseThaiNumberSegment(segment) {
+      const value = String(segment || '').trim();
+      if (!value) return null;
       const digitMatch = value.match(/\d+/);
       if (digitMatch) return parseInt(digitMatch[0], 10);
+
       const tokens = value.match(/ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย/g);
       if (!tokens || !tokens.length) return null;
-      let total = 0, current = 0;
+
+      let total = 0;
+      let current = 0;
       for (const token of tokens) {
-        if (token === 'สิบ') current = (current === 0 ? 1 : current) * 10;
-        else if (token === 'ร้อย') current = (current === 0 ? 1 : current) * 100;
-        else current += THAI_NUM_WORDS[token];
+        if (token === 'สิบ') {
+          current = (current === 0 ? 1 : current) * 10;
+        } else if (token === 'ร้อย') {
+          current = (current === 0 ? 1 : current) * 100;
+        } else {
+          current += THAI_NUM_WORDS[token];
+        }
       }
       total += current;
       return total > 0 ? total : null;
     }
 
+    function extractAllNumbersInOrder(text) {
+      const cleaned = String(text || '').replace(/,/g, ' ');
+      const matches = cleaned.match(/\d+|(?:ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย)+/g) || [];
+      const numbers = [];
+      for (const part of matches) {
+        const num = parseThaiNumberSegment(part);
+        if (num && num > 0) numbers.push(num);
+      }
+      return numbers;
+    }
+
     function parseCommandLocal(rawText) {
-      const text = String(rawText || '').replace(/,/g, '').trim();
+      const text = String(rawText || '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
       if (!text) return null;
-      if ((text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
-          (text.includes('ร่วมงาน') || text.includes('มาร่วม') || text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
-          !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม') && !text.includes('ถึง')) {
+
+      // 1) ลำดับสุดท้าย / คนสุดท้าย / เลขสุดท้าย
+      if (
+        (text.includes('สุดท้าย') || text.includes('คนสุดท้าย') || text.includes('ลำดับสุดท้าย')) &&
+        !text.includes('สาขา') && !text.includes('แผนก')
+      ) {
+        return { type: 'last', spokenText: text };
+      }
+
+      // 2) จำนวนคนทั้งหมด
+      if (
+        (text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
+        (text.includes('ร่วมงาน') || text.includes('มาร่วม') || text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
+        !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม') && !text.includes('ถึง') && !text.includes('ลำดับ')
+      ) {
         return { type: 'total', spokenText: text };
       }
+
+      // 3) แผนก/สาขา น้อยที่สุด / มากที่สุด
       if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
         return { type: 'least_dept', spokenText: text };
       }
       if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') || text.includes('มากสุด') || text.includes('เยอะสุด'))) {
         return { type: 'top_dept', spokenText: text };
       }
+
+      // 4) ช่วงลำดับ เช่น 1 ถึง 10
       const rangeMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย]+)\s*(?:ถึง|จนถึง|-|–)\s*(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย]+)/);
       if (rangeMatch) {
-        const fromOrder = parseThaiNumber(rangeMatch[1]);
-        const toOrder = parseThaiNumber(rangeMatch[2]);
-        if (fromOrder && toOrder) return { type: 'range', fromOrder, toOrder, spokenText: text };
+        const fromOrder = parseThaiNumberSegment(rangeMatch[1]);
+        const toOrder = parseThaiNumberSegment(rangeMatch[2]);
+        if (fromOrder && toOrder) {
+          return { type: 'range', fromOrder, toOrder, spokenText: text };
+        }
       }
+
+      // 5) หลายลำดับแยกกัน เช่น "แสดงลำดับที่ 1 10 35" หรือ "ลำดับที่ 1, 10, 35"
+      const allNums = extractAllNumbersInOrder(text);
+      if (
+        allNums.length >= 2 &&
+        !text.includes('สุ่ม') &&
+        !text.includes('ถึง') &&
+        !text.includes('จนถึง')
+      ) {
+        return { type: 'list_orders', orderNumbers: allNums, spokenText: text };
+      }
+
+      // 6) สุ่มพนักงาน
       if (text.includes('สุ่ม')) {
-        return { type: 'random', count: parseThaiNumber(text) || 1, spokenText: text };
+        return { type: 'random', count: allNums[0] || 1, spokenText: text };
       }
+
+      // 7) ค้นหาชื่อ
       const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
       if (nameMatch && nameMatch[1]) {
         const nameQuery = nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim();
         if (nameQuery) return { type: 'name', nameQuery, spokenText: text };
       }
-      const orderMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+|[ศูนย์หนึ่งเอ็ดสองยี่สามสี่ห้าหกเจ็ดแปดเก้าสิบร้อย\s]+)/);
-      if (orderMatch && orderMatch[1]) {
-        const orderNum = parseThaiNumber(orderMatch[1]);
-        if (orderNum) return { type: 'order', orderNumber: orderNum, spokenText: text };
+
+      // 8) ลำดับเดี่ยว
+      if (allNums.length === 1) {
+        return { type: 'order', orderNumber: allNums[0], spokenText: text };
       }
-      const standaloneNum = parseThaiNumber(text);
-      if (standaloneNum && text.replace(/\d+/g, '').trim().length <= 6) {
-        return { type: 'order', orderNumber: standaloneNum, spokenText: text };
-      }
+
       return { type: 'ai', spokenText: text };
     }
 
