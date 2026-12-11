@@ -36,7 +36,7 @@
       font-weight: 700; cursor: pointer; display: inline-flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 6px;
       box-shadow: 0 0 24px rgba(255,215,0,.35); transition: transform .15s, background .15s, box-shadow .15s;
-      user-select: none; -webkit-user-select: none; touch-action: none;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
     }
     .ptt-btn:disabled { opacity: .55; cursor: not-allowed; }
     .ptt-btn .mic-icon { font-size: 40px; line-height: 1; }
@@ -120,6 +120,7 @@
     let latestFinalTranscript = '';
     let latestAnyTranscript = '';
     let activePointerId = null;
+    let stopTimer = null;
 
     function setVoiceStatus(msg) { $('voiceStatus').textContent = msg; }
     function setMicStatus(msg, cls) {
@@ -128,9 +129,30 @@
     }
     function setActionResult(msg) { $('actionResult').textContent = msg; }
 
+    function clearStopTimer() {
+      if (stopTimer) {
+        clearTimeout(stopTimer);
+        stopTimer = null;
+      }
+    }
+
     function resetMicButton() {
       $('btnHoldMic').classList.remove('recording');
       $('btnMicText').textContent = 'กดค้างเพื่อพูด';
+    }
+
+    function destroyRecognition() {
+      clearStopTimer();
+      if (recognition) {
+        recognition.onstart = null;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        try { recognition.abort(); } catch (_) {}
+        recognition = null;
+      }
+      isRecognizing = false;
+      recognitionStartPending = false;
     }
 
     function submitSpokenResult() {
@@ -169,27 +191,36 @@
       }
     }
 
-    function initSpeech() {
+    function createFreshRecognition() {
       if (!SpeechRecognitionAPI) {
         setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition สามารถพิมพ์คำสั่งด้านล่างได้');
-        return false;
+        return null;
       }
-      recognition = new SpeechRecognitionAPI();
-      recognition.lang = 'th-TH';
-      recognition.interimResults = true;
-      recognition.continuous = false;
-      recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => {
+      const rec = new SpeechRecognitionAPI();
+      rec.lang = 'th-TH';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => {
+        if (rec !== recognition) return;
         isRecognizing = true;
         recognitionStartPending = false;
         setVoiceStatus('กำลังฟังเสียงภาษาไทย — ปล่อยปุ่มเพื่อส่งคำสั่ง');
+
         if (!isHolding && shouldFinalize) {
-          try { recognition.stop(); } catch (e) {}
+          clearStopTimer();
+          stopTimer = setTimeout(() => {
+            if (recognition && isRecognizing && !isHolding) {
+              try { recognition.stop(); } catch (_) { submitSpokenResult(); }
+            }
+          }, 250);
         }
       };
 
-      recognition.onresult = (event) => {
+      rec.onresult = (event) => {
+        if (rec !== recognition) return;
         let interim = '';
         let finalStr = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -207,23 +238,35 @@
         }
       };
 
-      recognition.onerror = (event) => {
-        isRecognizing = false;
-        recognitionStartPending = false;
+      rec.onerror = (event) => {
+        if (rec !== recognition) return;
+        const code = event.error || 'unknown';
+        const hadText = Boolean((latestFinalTranscript || latestAnyTranscript || '').trim());
+        const wasFinalizing = shouldFinalize;
+
+        destroyRecognition();
         isHolding = false;
         shouldFinalize = false;
         resetMicButton();
-        const code = event.error || 'unknown';
+
+        // บน iOS/Safari บางครั้งหยุดรับเสียงและยิง aborted หลังจับคำพูดได้แล้ว
+        if (code === 'aborted' && (wasFinalizing || hadText) && !hasProcessed) {
+          submitSpokenResult();
+          return;
+        }
+
         setVoiceStatus('ข้อผิดพลาดจากระบบรู้จำเสียง: ' + code);
         setActionResult('รหัสข้อผิดพลาด: ' + code);
       };
 
-      recognition.onend = () => {
+      rec.onend = () => {
+        if (rec !== recognition) return;
+        clearStopTimer();
+        recognition = null;
         isRecognizing = false;
         recognitionStartPending = false;
         resetMicButton();
 
-        // ส่งคำสั่งเมื่อปล่อยปุ่มแล้ว หรือเมื่อระบบจบการฟังเองและมีข้อความได้ยินแล้ว
         if (!isHolding && (shouldFinalize || latestAnyTranscript.trim() || latestFinalTranscript.trim())) {
           shouldFinalize = false;
           submitSpokenResult();
@@ -231,13 +274,19 @@
           setVoiceStatus('พร้อมใช้งาน');
         }
       };
-      return true;
+
+      return rec;
     }
 
     function startHoldSpeak(e) {
       if (e) e.preventDefault();
       if (isHolding || isRecognizing || recognitionStartPending) return;
-      if (!recognition && !initSpeech()) return;
+      if (!SpeechRecognitionAPI) {
+        setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition สามารถพิมพ์คำสั่งด้านล่างได้');
+        return;
+      }
+
+      destroyRecognition();
 
       isHolding = true;
       hasProcessed = false;
@@ -251,10 +300,11 @@
       setVoiceStatus('กำลังเริ่มไมโครโฟน...');
 
       try {
+        recognition = createFreshRecognition();
         recognitionStartPending = true;
         recognition.start();
       } catch (err) {
-        recognitionStartPending = false;
+        destroyRecognition();
         isHolding = false;
         resetMicButton();
         setVoiceStatus('เริ่มรับเสียงไม่สำเร็จ: ' + err.message);
@@ -270,18 +320,24 @@
 
       if (recognitionStartPending && !isRecognizing) {
         setVoiceStatus('รอระบบเริ่มรับเสียงเพื่อปิดไมโครโฟน...');
+        clearStopTimer();
+        stopTimer = setTimeout(() => {
+          if (!isHolding && shouldFinalize && recognition) {
+            try { recognition.stop(); } catch (_) { submitSpokenResult(); }
+          }
+        }, 400);
         return;
       }
 
       if (isRecognizing && recognition) {
         setVoiceStatus('กำลังปิดรับเสียงและส่งคำสั่ง...');
-        try {
-          recognition.stop();
-        } catch (err) {
-          submitSpokenResult();
-        }
+        clearStopTimer();
+        stopTimer = setTimeout(() => {
+          if (recognition && isRecognizing) {
+            try { recognition.stop(); } catch (_) { submitSpokenResult(); }
+          }
+        }, 180);
       } else {
-        // กรณี recognition จบไปก่อนปล่อยปุ่มแล้ว
         submitSpokenResult();
       }
     }
@@ -417,7 +473,9 @@
       }
     });
 
-    initSpeech();
+    if (!SpeechRecognitionAPI) {
+      setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition สามารถพิมพ์คำสั่งด้านล่างได้');
+    }
   </script>
 </body>
 </html>
