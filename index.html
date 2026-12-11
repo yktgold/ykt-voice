@@ -117,7 +117,8 @@
     let recognitionStartPending = false;
     let shouldFinalize = false;
     let hasProcessed = false;
-    let latestTranscript = '';
+    let latestFinalTranscript = '';
+    let latestAnyTranscript = '';
     let activePointerId = null;
 
     function setVoiceStatus(msg) { $('voiceStatus').textContent = msg; }
@@ -130,6 +131,22 @@
     function resetMicButton() {
       $('btnHoldMic').classList.remove('recording');
       $('btnMicText').textContent = 'กดค้างเพื่อพูด';
+    }
+
+    function submitSpokenResult() {
+      if (hasProcessed) return;
+      const clean = (latestFinalTranscript || latestAnyTranscript || '').replace(/\s+/g, ' ').trim();
+      $('transcriptText').textContent = clean || '-';
+
+      if (!clean) {
+        hasProcessed = true;
+        setVoiceStatus('ไม่พบข้อความเสียง กรุณาลองพูดใหม่');
+        setActionResult('ไม่ได้ยินคำพูดจากระบบรู้จำเสียง');
+        return;
+      }
+
+      hasProcessed = true;
+      runCommandFromText(clean);
     }
 
     async function testMicrophone() {
@@ -181,10 +198,13 @@
           else interim += t + ' ';
         }
         if (finalStr.trim()) {
-          latestTranscript = (latestTranscript + ' ' + finalStr).replace(/\s+/g, ' ').trim();
+          latestFinalTranscript = (latestFinalTranscript + ' ' + finalStr).replace(/\s+/g, ' ').trim();
         }
-        const preview = (latestTranscript + ' ' + interim).replace(/\s+/g, ' ').trim();
-        if (preview) $('transcriptText').textContent = preview;
+        const preview = (latestFinalTranscript + ' ' + interim).replace(/\s+/g, ' ').trim();
+        if (preview) {
+          latestAnyTranscript = preview;
+          $('transcriptText').textContent = preview;
+        }
       };
 
       recognition.onerror = (event) => {
@@ -201,16 +221,12 @@
       recognition.onend = () => {
         isRecognizing = false;
         recognitionStartPending = false;
-        if (shouldFinalize && !hasProcessed) {
+        resetMicButton();
+
+        // ส่งคำสั่งเมื่อปล่อยปุ่มแล้ว หรือเมื่อระบบจบการฟังเองและมีข้อความได้ยินแล้ว
+        if (!isHolding && (shouldFinalize || latestAnyTranscript.trim() || latestFinalTranscript.trim())) {
           shouldFinalize = false;
-          const clean = latestTranscript.trim();
-          $('transcriptText').textContent = clean || '-';
-          hasProcessed = true;
-          if (!clean) {
-            setVoiceStatus('ไม่พบข้อความเสียง กรุณาลองพูดใหม่');
-            return;
-          }
-          runCommandFromText(clean);
+          submitSpokenResult();
         } else if (!isHolding) {
           setVoiceStatus('พร้อมใช้งาน');
         }
@@ -226,7 +242,8 @@
       isHolding = true;
       hasProcessed = false;
       shouldFinalize = false;
-      latestTranscript = '';
+      latestFinalTranscript = '';
+      latestAnyTranscript = '';
       $('transcriptText').textContent = '-';
       setActionResult('-');
       $('btnHoldMic').classList.add('recording');
@@ -248,17 +265,24 @@
       if (e) e.preventDefault();
       if (!isHolding) return;
       isHolding = false;
+      shouldFinalize = true;
       resetMicButton();
 
       if (recognitionStartPending && !isRecognizing) {
-        shouldFinalize = true;
         setVoiceStatus('รอระบบเริ่มรับเสียงเพื่อปิดไมโครโฟน...');
         return;
       }
+
       if (isRecognizing && recognition) {
-        shouldFinalize = true;
         setVoiceStatus('กำลังปิดรับเสียงและส่งคำสั่ง...');
-        try { recognition.stop(); } catch (err) { shouldFinalize = false; }
+        try {
+          recognition.stop();
+        } catch (err) {
+          submitSpokenResult();
+        }
+      } else {
+        // กรณี recognition จบไปก่อนปล่อยปุ่มแล้ว
+        submitSpokenResult();
       }
     }
 
