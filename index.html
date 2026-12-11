@@ -105,11 +105,10 @@
   <script>
     'use strict';
 
-    // เปลี่ยนเป็น URL /exec ของ Google Apps Script Web App ของคุณ
     const APPS_SCRIPT_EXEC_URL = 'https://script.google.com/macros/s/AKfycbywTF9anPqGx3CBb4YXyUSk7p0Nnnmauy5EWwPhMc6lkat5HW1To_EtMBuyrjSUxCE2/exec';
 
     const $ = id => document.getElementById(id);
-    $('openShowLink').href = APPS_SCRIPT_EXEC_URL + '?page=Show.html';
+    $('openShowLink').href = APPS_SCRIPT_EXEC_URL + '?page=show';
 
     const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
@@ -194,7 +193,9 @@
         isHolding = false;
         shouldFinalize = false;
         resetMicButton();
-        setVoiceStatus('ข้อผิดพลาดจากระบบรู้จำเสียง: ' + (event.error || 'unknown'));
+        const code = event.error || 'unknown';
+        setVoiceStatus('ข้อผิดพลาดจากระบบรู้จำเสียง: ' + code);
+        setActionResult('รหัสข้อผิดพลาด: ' + code);
       };
 
       recognition.onend = () => {
@@ -261,7 +262,6 @@
       }
     }
 
-    // คง logic แปลงตัวเลขและคำสั่งเหมือนเดิม
     const THAI_NUM_WORDS = {
       'ศูนย์': 0, 'หนึ่ง': 1, 'เอ็ด': 1, 'สอง': 2, 'ยี่': 2,
       'สาม': 3, 'สี่': 4, 'ห้า': 5, 'หก': 6, 'เจ็ด': 7,
@@ -341,7 +341,6 @@
       setActionResult('กำลังประมวลผล: ' + clean);
 
       try {
-        // ใช้ text/plain เพื่อหลีกเลี่ยง CORS preflight บน Apps Script Web App
         const res = await fetch(APPS_SCRIPT_EXEC_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
