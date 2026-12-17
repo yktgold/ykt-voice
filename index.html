@@ -132,6 +132,7 @@
     let latestTranscript = '';
     let activePointerId = null;
     let recognitionStartPending = false;
+    let micPermissionGranted = false;
 
     const $ = id => document.getElementById(id);
 
@@ -170,16 +171,20 @@
     }
 
     // ============================================================
-    // 2) ทดสอบการขอสิทธิ์ไมโครโฟนจริง (เรียกเฉพาะเมื่อกดปุ่มตรวจสอบไมโครโฟน)
+    // 2) ทดสอบ/ขอสิทธิ์ไมโครโฟนจริง
     // ============================================================
-    async function testMicrophone() {
+    async function testMicrophone(silentOnly = false) {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setMicStatus('เบราว์เซอร์ไม่มี getUserMedia หรือไม่ได้อยู่ใน Secure Context', 'bad');
-        return;
+        if (!silentOnly) {
+          setMicStatus('เบราว์เซอร์ไม่มี getUserMedia หรือไม่ได้อยู่ใน Secure Context', 'bad');
+        }
+        return false;
       }
 
-      $('btnTestMic').disabled = true;
-      setMicStatus('กำลังขอสิทธิ์ใช้ไมโครโฟน...', 'warn');
+      if (!silentOnly) {
+        $('btnTestMic').disabled = true;
+        setMicStatus('กำลังขอสิทธิ์ใช้ไมโครโฟน...', 'warn');
+      }
 
       let stream = null;
       try {
@@ -194,14 +199,18 @@
 
         const tracks = stream.getAudioTracks();
         if (!tracks.length) {
+          micPermissionGranted = false;
           setMicStatus('อนุญาตแล้ว แต่ไม่พบ Audio Track จากอุปกรณ์', 'bad');
-          return;
+          return false;
         }
 
+        micPermissionGranted = true;
         const track = tracks[0];
         setMicStatus('เชื่อมต่อไมค์ได้: ' + (track.label || 'ไมโครโฟน') +
           ' (' + track.readyState + ')', 'ok');
+        return true;
       } catch (err) {
+        micPermissionGranted = false;
         const messages = {
           NotAllowedError: 'ไม่ได้รับอนุญาต หรือการตั้งค่าเว็บไซต์/ระบบปฏิบัติการบล็อกไมค์',
           PermissionDeniedError: 'สิทธิ์ไมโครโฟนถูกปฏิเสธ',
@@ -214,9 +223,10 @@
         };
         setMicStatus((messages[err.name] || 'ตรวจสอบไมค์ไม่สำเร็จ') +
           ' [' + err.name + ': ' + (err.message || '') + ']', 'bad');
+        return false;
       } finally {
         if (stream) stream.getTracks().forEach(track => track.stop());
-        $('btnTestMic').disabled = false;
+        if (!silentOnly) $('btnTestMic').disabled = false;
       }
     }
 
@@ -411,6 +421,20 @@
       activePointerId = null;
     }
 
+    function destroyRecognitionInstance() {
+      if (recognition) {
+        recognition.onstart = null;
+        recognition.onaudiostart = null;
+        recognition.onaudioend = null;
+        recognition.onspeechstart = null;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        try { recognition.abort(); } catch (e) {}
+        recognition = null;
+      }
+    }
+
     function resetSessionState() {
       isHolding = false;
       isRecognizing = false;
@@ -420,44 +444,47 @@
       resetMicButton();
     }
 
-    function initSpeech() {
+    function createRecognitionInstance() {
       if (!SpeechRecognitionAPI) {
         setSpeechStatus('ไม่พบ SpeechRecognition / webkitSpeechRecognition', 'bad');
         $('btnHoldMic').disabled = true;
-        return false;
+        return null;
       }
 
-      try {
-        recognition = new SpeechRecognitionAPI();
-        recognition.lang = 'th-TH';
-        recognition.interimResults = true;
-        recognition.continuous = false;
-        recognition.maxAlternatives = 1;
+      destroyRecognitionInstance();
 
-        recognition.onstart = function() {
+      try {
+        const instance = new SpeechRecognitionAPI();
+        instance.lang = 'th-TH';
+        instance.interimResults = true;
+        instance.continuous = false;
+        instance.maxAlternatives = 1;
+
+        instance.onstart = function() {
           isRecognizing = true;
           recognitionStartPending = false;
+          micPermissionGranted = true;
           setVoiceStatus('กำลังฟังเสียงภาษาไทย — ปล่อยปุ่มเพื่อส่งคำสั่ง');
           setSpeechStatus('เริ่มระบบรู้จำเสียงแล้ว', 'ok');
 
           if (!isHolding && shouldFinalize) {
-            try { recognition.stop(); } catch (e) {}
+            try { instance.stop(); } catch (e) {}
           }
         };
 
-        recognition.onaudiostart = function() {
+        instance.onaudiostart = function() {
           setMicStatus('Speech Recognition เริ่มรับเสียงแล้ว', 'ok');
         };
 
-        recognition.onaudioend = function() {
+        instance.onaudioend = function() {
           // รอผลลัพธ์จาก onresult และ onend
         };
 
-        recognition.onspeechstart = function() {
+        instance.onspeechstart = function() {
           setVoiceStatus('ตรวจพบเสียงพูด...');
         };
 
-        recognition.onresult = function(event) {
+        instance.onresult = function(event) {
           let interimText = '';
           let finalText = '';
 
@@ -482,12 +509,17 @@
           if (displayText) $('transcriptText').textContent = displayText;
         };
 
-        recognition.onerror = function(event) {
+        instance.onerror = function(event) {
           const code = event.error || 'unknown';
           const shouldKeepTranscript = code === 'no-speech' || code === 'aborted';
           const finalizeNow = shouldFinalize && !hasProcessed;
 
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            micPermissionGranted = false;
+          }
+
           resetSessionState();
+          destroyRecognitionInstance();
 
           const errorMessages = {
             'not-allowed': 'ไม่ได้รับอนุญาตให้ Speech Recognition ใช้ไมโครโฟน ตรวจสอบสิทธิ์เว็บไซต์และ iPadOS',
@@ -509,9 +541,10 @@
           }
         };
 
-        recognition.onend = function() {
+        instance.onend = function() {
           const finalizeNow = shouldFinalize && !hasProcessed;
           resetSessionState();
+          destroyRecognitionInstance();
 
           if (finalizeNow) {
             finalizeCommand();
@@ -520,29 +553,59 @@
           }
         };
 
-        setSpeechStatus('พบ Speech Recognition API', 'ok');
-        return true;
+        return instance;
       } catch (err) {
         recognition = null;
         setSpeechStatus('สร้างระบบรู้จำเสียงไม่สำเร็จ: ' + err.message, 'bad');
+        return null;
+      }
+    }
+
+    function initSpeech() {
+      if (!SpeechRecognitionAPI) {
+        setSpeechStatus('ไม่พบ SpeechRecognition / webkitSpeechRecognition', 'bad');
+        $('btnHoldMic').disabled = true;
         return false;
       }
+      setSpeechStatus('พบ Speech Recognition API (พร้อมใช้งาน)', 'ok');
+      return true;
     }
 
     // ============================================================
     // 6) เริ่ม/หยุดรับเสียงแบบกดค้าง
     // ============================================================
-    function startHoldSpeak(event) {
-      if (event) event.preventDefault();
-
-      if (!recognition && !initSpeech()) {
-        setVoiceStatus('เบราว์เซอร์ไม่รองรับการรับเสียง กรุณาใช้ช่องพิมพ์คำสั่ง');
+    function launchSpeechRecognition() {
+      recognition = createRecognitionInstance();
+      if (!recognition) {
+        resetSessionState();
+        setVoiceStatus('ไม่สามารถเริ่มระบบรับเสียงได้ กรุณาใช้ช่องพิมพ์คำสั่ง');
         return;
       }
 
-      if (isRecognizing || recognitionStartPending) {
-        try { recognition.stop(); } catch (e) {}
+      setVoiceStatus('กำลังเริ่มไมโครโฟน...');
+
+      try {
+        recognitionStartPending = true;
+        recognition.start();
+      } catch (err) {
         resetSessionState();
+        destroyRecognitionInstance();
+        setVoiceStatus('เริ่มระบบรับเสียงไม่สำเร็จ: ' + err.name);
+        setActionResult(err.message || String(err));
+      }
+    }
+
+    async function startHoldSpeak(event) {
+      if (event) event.preventDefault();
+
+      if (isHolding || isRecognizing || recognitionStartPending) {
+        resetSessionState();
+        destroyRecognitionInstance();
+      }
+
+      if (!SpeechRecognitionAPI) {
+        setVoiceStatus('เบราว์เซอร์ไม่รองรับการรับเสียง กรุณาใช้ช่องพิมพ์คำสั่ง');
+        return;
       }
 
       isHolding = true;
@@ -555,17 +618,23 @@
 
       $('btnHoldMic').classList.add('recording');
       $('btnMicText').textContent = 'ปล่อยปุ่มเพื่อส่ง';
-      setVoiceStatus('กำลังเริ่มไมโครโฟน...');
 
-      try {
-        // เรียก start โดยตรงจาก user gesture โดยไม่เรียก getUserMedia แทรก
-        recognitionStartPending = true;
-        recognition.start();
-      } catch (err) {
-        resetSessionState();
-        setVoiceStatus('เริ่มระบบรับเสียงไม่สำเร็จ: ' + err.name);
-        setActionResult(err.message || String(err));
+      // ขอ/ยืนยันสิทธิ์ผ่าน getUserMedia เฉพาะเมื่อยังไม่เคยได้รับสิทธิ์ในรอบนี้ เพื่อลดการเปิด-ปิดไมค์ซ้ำบน iPad
+      if (!micPermissionGranted && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        setVoiceStatus('กำลังตรวจสอบสิทธิ์ไมโครโฟน...');
+        const micOk = await testMicrophone(true);
+        if (!isHolding) {
+          resetSessionState();
+          return;
+        }
+        if (!micOk) {
+          resetSessionState();
+          setVoiceStatus('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน ตรวจสอบสิทธิ์เว็บไซต์และ iPadOS');
+          return;
+        }
       }
+
+      launchSpeechRecognition();
     }
 
     function stopHoldSpeak(event) {
@@ -590,6 +659,7 @@
         } catch (err) {
           shouldFinalize = false;
           resetSessionState();
+          destroyRecognitionInstance();
           setVoiceStatus('สั่งหยุดรับเสียงไม่สำเร็จ: ' + err.message);
         }
       } else {
@@ -705,7 +775,9 @@
       }
     });
 
-    $('btnTestMic').addEventListener('click', testMicrophone);
+    $('btnTestMic').addEventListener('click', function() {
+      testMicrophone(false);
+    });
     $('btnSendCommand').addEventListener('click', function() {
       runCommandFromText($('manualCommandInput').value);
     });
