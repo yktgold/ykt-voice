@@ -338,67 +338,128 @@
     // ============================================================
     // 4) วิเคราะห์คำสั่งภาษาไทย (คงรูปแบบคำสั่งเดิมของระบบ)
     // ============================================================
-    function parseCommandLocal(rawText) {
-      const normalizedRaw = normalizeThaiNumbersToDigits(rawText);
-      const text = String(normalizedRaw || '').replace(/,/g, '').trim();
-      if (!text) return null;
 
-      if (
-        (text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
-        (text.includes('ร่วมงาน') || text.includes('มาร่วม') || text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
-        !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม') && !text.includes('ถึง')
-      ) {
-        return { type: 'total', spokenText: text };
+function parseCommandLocal(rawText) {
+  const original = String(rawText || '').trim();
+  if (!original) return null;
+
+  // ตรวจจับคำสั่งแสดงหลายลำดับก่อนแปลงตัวเลข
+  // เพื่อไม่ให้คำว่า หนึ่ง สอง สาม ถูกนำไปรวมเป็นเลขเดียว
+  const marker = /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)\s*/;
+  const markerMatch = original.match(marker);
+
+  if (markerMatch) {
+    const start = markerMatch.index + markerMatch[0].length;
+    const tail = original.substring(start)
+      .replace(/[.,!?。，]/g, ' ')
+      .replace(/(?:ครับ|ค่ะ|นะครับ|นะคะ|หน่อย|ด้วย)$/g, '')
+      .trim();
+
+    // กรณีระบุช่วง เช่น ลำดับที่ 1 ถึง 3
+    const range = tail.match(
+      /^([0-9๐-๙]+|ศูนย์|หนึ่ง|เอ็ด|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ยี่สิบ|สามสิบ)\s*(?:ถึง|จนถึง|-|–)\s*([0-9๐-๙]+|ศูนย์|หนึ่ง|เอ็ด|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ยี่สิบ|สามสิบ)/
+    );
+
+    if (range) {
+      const fromOrder = convertThaiWordChunkToNumber(range[1]);
+      const toOrder = convertThaiWordChunkToNumber(range[2]);
+
+      if (fromOrder > 0 && toOrder > 0) {
+        return {
+          type: 'range',
+          fromOrder,
+          toOrder,
+          spokenText: original
+        };
       }
-
-      if ((text.includes('สาขา') || text.includes('แผนก')) &&
-          (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
-        return { type: 'least_dept', spokenText: text };
-      }
-
-      if ((text.includes('สาขา') || text.includes('แผนก')) &&
-          (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') ||
-           text.includes('มากสุด') || text.includes('เยอะสุด'))) {
-        return { type: 'top_dept', spokenText: text };
-      }
-
-      const rangeMatch = text.match(
-        /(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่|หมายเลข)?\s*(\d+)\s*(?:ถึง|จนถึง|-|–)\s*(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่|หมายเลข)?\s*(\d+)/
-      );
-      if (rangeMatch) {
-        const fromOrder = parseInt(rangeMatch[1], 10);
-        const toOrder = parseInt(rangeMatch[2], 10);
-        if (!Number.isNaN(fromOrder) && !Number.isNaN(toOrder)) {
-          return { type: 'range', fromOrder, toOrder, spokenText: text };
-        }
-      }
-
-      if (text.includes('สุ่ม')) {
-        const count = parseThaiNumber(text) || 1;
-        return { type: 'random', count, spokenText: text };
-      }
-
-      const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
-      if (nameMatch && nameMatch[1]) {
-        const nameQuery = nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim();
-        if (nameQuery) return { type: 'name', nameQuery, spokenText: text };
-      }
-
-      const orderMatch = text.match(
-        /(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+)/
-      );
-      if (orderMatch && orderMatch[1]) {
-        const orderNum = parseInt(orderMatch[1], 10);
-        if (!Number.isNaN(orderNum)) return { type: 'order', orderNumber: orderNum, spokenText: text };
-      }
-
-      const standaloneNum = parseThaiNumber(text);
-      if (standaloneNum !== null && text.replace(/\d+/g, '').trim().length <= 8) {
-        return { type: 'order', orderNumber: standaloneNum, spokenText: text };
-      }
-
-      return { type: 'ai', spokenText: text };
     }
+
+    // กรณีระบุหลายลำดับ เช่น 1 2 3 หรือ หนึ่ง สอง สาม
+    const tokens = tail.match(/[0-9๐-๙]+|ศูนย์|เอ็ด|หนึ่ง|ยี่สิบ|สิบ|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า/g) || [];
+
+    const numbers = tokens
+      .map(token => convertThaiWordChunkToNumber(token))
+      .filter(n => n !== null && n > 0);
+
+    if (numbers.length >= 2) {
+      return {
+        type: 'list_orders',
+        orderNumbers: [...new Set(numbers)],
+        spokenText: original
+      };
+    }
+  }
+
+  // หลังจากตรวจจับหลายลำดับแล้ว จึงแปลงเลขตามปกติ
+  const text = normalizeThaiNumbersToDigits(original).replace(/,/g, '').trim();
+
+  if (
+    (text.includes('จำนวนคน') || text.includes('กี่คน') ||
+     text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
+    (text.includes('ร่วมงาน') || text.includes('มาร่วม') ||
+     text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
+    !text.includes('สาขา') && !text.includes('แผนก') &&
+    !text.includes('สุ่ม') && !text.includes('ถึง')
+  ) {
+    return { type: 'total', spokenText: text };
+  }
+
+  if ((text.includes('สาขา') || text.includes('แผนก')) &&
+      (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
+    return { type: 'least_dept', spokenText: text };
+  }
+
+  if ((text.includes('สาขา') || text.includes('แผนก')) &&
+      (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') ||
+       text.includes('มากสุด') || text.includes('เยอะสุด'))) {
+    return { type: 'top_dept', spokenText: text };
+  }
+
+  const rangeMatch = text.match(
+    /(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่|หมายเลข)?\s*(\d+)\s*(?:ถึง|จนถึง|-|–)\s*(?:ลำดับ(?:\s*ที่)?|คนที่|เลขที่|หมายเลข)?\s*(\d+)/
+  );
+
+  if (rangeMatch) {
+    return {
+      type: 'range',
+      fromOrder: parseInt(rangeMatch[1], 10),
+      toOrder: parseInt(rangeMatch[2], 10),
+      spokenText: text
+    };
+  }
+
+  if (text.includes('สุ่ม')) {
+    return {
+      type: 'random',
+      count: parseThaiNumber(text) || 1,
+      spokenText: text
+    };
+  }
+
+  const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
+  if (nameMatch && nameMatch[1]) {
+    return {
+      type: 'name',
+      nameQuery: nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim(),
+      spokenText: text
+    };
+  }
+
+  const orderMatch = text.match(
+    /(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+)/
+  );
+
+  if (orderMatch) {
+    return {
+      type: 'order',
+      orderNumber: parseInt(orderMatch[1], 10),
+      spokenText: text
+    };
+  }
+
+  return { type: 'ai', spokenText: text };
+}
+
 
     // ============================================================
     // 5) สร้าง Speech Recognition และจัดการเหตุการณ์
