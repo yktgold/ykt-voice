@@ -257,9 +257,6 @@
   <script>
     'use strict';
 
-    // ============================================================
-    // 1. ตั้งค่าระบบ
-    // ============================================================
     const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbywTF9anPqGx3CBb4YXyUSk7p0Nnnmauy5EWwPhMc6lkat5HW1To_EtMBuyrjSUxCE2/exec';
     const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
     const $ = id => document.getElementById(id);
@@ -326,9 +323,6 @@
       } catch (e) {}
     }
 
-    // ============================================================
-    // 2. ตรวจสอบเบราว์เซอร์และไมค์
-    // ============================================================
     function checkEnvironment() {
       const secure = window.isSecureContext === true;
       const supported = typeof SpeechRecognitionAPI === 'function';
@@ -368,9 +362,6 @@
       }
     }
 
-    // ============================================================
-    // 3. แปลงตัวเลขไทยและวิเคราะห์คำสั่ง
-    // ============================================================
     const THAI_UNIT_MAP = {
       'ศูนย์': 0, 'หนึ่ง': 1, 'เอ็ด': 1, 'นึง': 1,
       'สอง': 2, 'ยี่': 2, 'สาม': 3, 'สี่': 4, 'ห้า': 5,
@@ -405,13 +396,13 @@
       if (!original) return null;
 
       const text = normalizeThaiDigits(original)
+        .replace(/(จบการทำงาน|หน่อย|ครับ|ค่ะ|คะ|นะ)$/g, ' ')
         .replace(/[.,!?。，]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
       const endKeywords = /(?:สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด)/;
 
-      // ช่วงลำดับ เช่น "1 ถึง สุดท้าย", "1 ถึง 54", "คนที่ 5 ถึง 10"
       const rangeMatch = text.match(
         /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)\s*(?:ถึง|จนถึง|-|–|~)\s*(สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด|\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/
       );
@@ -435,7 +426,6 @@
         }
       }
 
-      // หลายลำดับ เช่น ลำดับที่ 1 2 3
       const multiMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)\s+([\d\s,]+)/);
       if (multiMatch) {
         const nums = (multiMatch[1].match(/\d+/g) || []).map(n => parseInt(n, 10)).filter(n => n > 0);
@@ -444,7 +434,6 @@
         }
       }
 
-      // ยอดรวม / จำนวนคน
       if (
         (text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม')) &&
         !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม')
@@ -452,7 +441,6 @@
         return { type: 'total', spokenText: original };
       }
 
-      // แผนก/สาขา น้อยสุด - มากสุด
       if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
         return { type: 'least_dept', spokenText: original };
       }
@@ -460,19 +448,16 @@
         return { type: 'top_dept', spokenText: original };
       }
 
-      // สุ่มพนักงาน
       if (text.includes('สุ่ม')) {
         const countMatch = text.match(/\d+/);
         return { type: 'random', count: countMatch ? parseInt(countMatch[0], 10) : 1, spokenText: original };
       }
 
-      // ค้นหาชื่อ
       const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
       if (nameMatch && nameMatch[1]) {
-        return { type: 'name', nameQuery: nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim(), spokenText: original };
+        return { type: 'name', nameQuery: nameMatch[1].trim(), spokenText: original };
       }
 
-      // ลำดับเดียว
       const orderMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/);
       if (orderMatch) {
         const num = parseThaiNumberPhrase(orderMatch[1]);
@@ -482,9 +467,6 @@
       return { type: 'ai', spokenText: original };
     }
 
-    // ============================================================
-    // 4. Speech Recognition (เร็วขึ้น + รองรับพูดซ้ำ)
-    // ============================================================
     function createRecognition() {
       if (!SpeechRecognitionAPI) return null;
 
@@ -545,6 +527,7 @@
           shouldFinalize = true;
           setVoiceStatus('ระบบรู้จำเสียงไม่สามารถทำงานได้: ' + code);
           resetButton();
+          resetPointer();
         } else if (code === 'network') {
           setVoiceStatus('บริการรู้จำเสียงมีปัญหาเครือข่าย');
         } else if (code === 'no-speech') {
@@ -614,15 +597,12 @@
       }
     }
 
-    // ============================================================
-    // 5. เริ่มกดค้าง / ปล่อยปุ่ม
-    // ============================================================
     function startHoldSpeak(event) {
       if (event) event.preventDefault();
       if (isHolding) return;
 
       clearTimers();
-      cleanupRecognition(true);
+      cleanupRecognition(false);
 
       isHolding = true;
       shouldFinalize = false;
@@ -635,7 +615,7 @@
       sessionInterimTranscript = '';
 
       $('transcriptText').textContent = '-';
-      setActionResult('-');
+      setActionResult('กำลังฟังคำสั่ง...');
 
       $('btnHoldMic').classList.add('recording');
       $('btnMicText').textContent = 'ปล่อยปุ่มเพื่อส่ง';
@@ -645,7 +625,7 @@
 
     function stopHoldSpeak(event) {
       if (event) event.preventDefault();
-      if (!isHolding || shouldFinalize) return;
+      if (!isHolding && activePointerId === null) return;
 
       isHolding = false;
       shouldFinalize = true;
@@ -657,13 +637,13 @@
       setVoiceStatus('ปล่อยปุ่มแล้ว — กำลังสรุปข้อความเสียง...');
 
       if (recognition && (isRecognizing || startPending)) {
-        try { recognition.stop(); } catch (e) { finalizeCommand(); return; }
-        finalizeTimer = setTimeout(function() {
-          if (!hasProcessed) finalizeCommand();
-        }, 450);
-      } else {
-        finalizeCommand();
+        try { recognition.stop(); } catch (e) {}
       }
+
+      if (finalizeTimer) clearTimeout(finalizeTimer);
+      finalizeTimer = setTimeout(function() {
+        if (!hasProcessed) finalizeCommand();
+      }, 300);
     }
 
     function finalizeCommand() {
@@ -700,12 +680,10 @@
       }
     }
 
-    // ============================================================
-    // 6. ส่งคำสั่งไป Apps Script ผ่าน Form POST + iframe
-    // ============================================================
     function sendCommandToServer(cmd) {
       if (!WEB_APP_URL || WEB_APP_URL.indexOf('/exec') === -1) {
         setVoiceStatus('ยังไม่ได้ตั้งค่า Apps Script URL');
+        setActionResult('ยังไม่ได้ตั้งค่า Apps Script URL');
         return;
       }
 
@@ -727,9 +705,6 @@
       form.appendChild(input);
       document.body.appendChild(form);
 
-      setVoiceStatus('กำลังส่งคำสั่งไปยัง Apps Script...');
-      setActionResult('ส่งแล้ว: ' + JSON.stringify(payloadObj));
-
       form.submit();
       setTimeout(() => form.remove(), 1500);
 
@@ -737,7 +712,8 @@
         try { new BroadcastChannel('YKT_VOICE_CMD_V1').postMessage({ command: payloadObj }); } catch (e) {}
       }
 
-      setVoiceStatus('ส่งคำขอแล้ว — ตรวจสอบหน้า Show.html');
+      setActionResult('ส่งคำสั่งแล้ว: ' + JSON.stringify(payloadObj));
+      setVoiceStatus('พร้อมใช้งาน — กดไมค์ค้างเพื่อพูด');
     }
 
     function runCommandFromText(rawText) {
@@ -755,9 +731,6 @@
       sendCommandToServer(cmd);
     }
 
-    // ============================================================
-    // 7. ผูกปุ่มและ Events
-    // ============================================================
     const btnHold = $('btnHoldMic');
 
     btnHold.addEventListener('pointerdown', function(event) {
@@ -769,14 +742,24 @@
     });
 
     function handlePointerRelease(event) {
-      if (activePointerId === null) return;
-      if (event && event.pointerId !== undefined && event.pointerId !== activePointerId) return;
+      if (!isHolding && activePointerId === null) return;
+      if (
+        event &&
+        event.pointerId !== undefined &&
+        activePointerId !== null &&
+        event.pointerId !== activePointerId
+      ) return;
       stopHoldSpeak(event);
     }
 
     btnHold.addEventListener('pointerup', handlePointerRelease);
     btnHold.addEventListener('pointercancel', handlePointerRelease);
     btnHold.addEventListener('lostpointercapture', function() {});
+    btnHold.addEventListener('touchend', handlePointerRelease, { passive: false });
+    btnHold.addEventListener('touchcancel', handlePointerRelease, { passive: false });
+    window.addEventListener('pointerup', handlePointerRelease);
+    window.addEventListener('mouseup', handlePointerRelease);
+    window.addEventListener('blur', handlePointerRelease);
 
     document.addEventListener('visibilitychange', function() {
       if (document.hidden && isHolding) stopHoldSpeak();
