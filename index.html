@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -9,7 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600;700&display=swap" rel="stylesheet">
 
   <style>
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
       font-family: 'Prompt', sans-serif;
       -webkit-tap-highlight-color: transparent;
@@ -98,7 +97,7 @@
       justify-content: center;
       gap: 6px;
       box-shadow: 0 0 24px rgba(255,215,0,.35);
-      transition: transform .15s, background .15s, box-shadow .15s;
+      transition: transform .12s, background .12s, box-shadow .12s;
       user-select: none;
       -webkit-user-select: none;
       touch-action: none;
@@ -205,8 +204,8 @@
       <strong>กดปุ่มค้างไว้เพื่อพูด</strong>
       แล้ว <strong>ปล่อยปุ่มเพื่อส่งคำสั่ง</strong><br>
       ตัวอย่าง:
-      <em>“แสดงจำนวนคนที่มาร่วมงานทั้งหมด”</em>,
-      <em>“แสดงพนักงานคนที่ 5 ถึงคนที่ 10”</em>,
+      <em>“แสดงพนักงานลำดับที่ 1 ถึงสุดท้าย”</em>,
+      <em>“แสดงพนักงานคนที่ 5 ถึง 10”</em>,
       <em>“แสดงพนักงานลำดับที่ 1 2 3”</em>,
       <em>“แสดงแผนกที่มาร่วมงานมากที่สุด”</em>,
       <em>“สุ่มพนักงาน 3 คน”</em>
@@ -235,7 +234,7 @@
       <input
         type="text"
         id="manualCommandInput"
-        placeholder="พิมพ์คำสั่ง เช่น แสดงพนักงานลำดับที่ 1 2 3"
+        placeholder="พิมพ์คำสั่ง เช่น แสดงพนักงานลำดับที่ 1 ถึงสุดท้าย"
         autocomplete="off"
       >
       <button type="button" id="btnSendCommand">ส่งคำสั่ง</button>
@@ -248,7 +247,6 @@
 
   </div>
 
-  <!-- iframe ปลายทางสำหรับส่ง Form POST ข้ามโดเมน -->
   <iframe
     name="voicePostFrame"
     id="voicePostFrame"
@@ -262,12 +260,8 @@
     // ============================================================
     // 1. ตั้งค่าระบบ
     // ============================================================
-
     const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbywTF9anPqGx3CBb4YXyUSk7p0Nnnmauy5EWwPhMc6lkat5HW1To_EtMBuyrjSUxCE2/exec';
-
-    const SpeechRecognitionAPI =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-
+    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
     const $ = id => document.getElementById(id);
 
     let recognition = null;
@@ -278,10 +272,7 @@
     let hasProcessed = false;
     let activePointerId = null;
 
-    // เก็บข้อความ Final จากทุก session
     let allFinalTranscript = '';
-
-    // ข้อความภายใน session ปัจจุบัน
     let sessionFinalTranscript = '';
     let sessionInterimTranscript = '';
 
@@ -289,23 +280,10 @@
     let finalizeTimer = null;
     let sessionNumber = 0;
 
-    function setVoiceStatus(text) {
-      $('voiceStatus').textContent = text;
-    }
-
-    function setMicStatus(text, cls) {
-      $('micStatus').textContent = text;
-      $('micStatus').className = cls || '';
-    }
-
-    function setSpeechStatus(text, cls) {
-      $('speechStatus').textContent = text;
-      $('speechStatus').className = cls || '';
-    }
-
-    function setActionResult(text) {
-      $('actionResult').textContent = text;
-    }
+    function setVoiceStatus(text) { $('voiceStatus').textContent = text; }
+    function setMicStatus(text, cls) { $('micStatus').textContent = text; $('micStatus').className = cls || ''; }
+    function setSpeechStatus(text, cls) { $('speechStatus').textContent = text; $('speechStatus').className = cls || ''; }
+    function setActionResult(text) { $('actionResult').textContent = text; }
 
     function clearTimers() {
       if (restartTimer) clearTimeout(restartTimer);
@@ -314,7 +292,7 @@
       finalizeTimer = null;
     }
 
-    function getRawTranscript() {
+    function getTranscriptSoFar() {
       return [allFinalTranscript, sessionFinalTranscript, sessionInterimTranscript]
         .filter(Boolean)
         .join(' ')
@@ -323,7 +301,7 @@
     }
 
     function updateTranscriptPreview() {
-      $('transcriptText').textContent = getRawTranscript() || '-';
+      $('transcriptText').textContent = getTranscriptSoFar() || '-';
     }
 
     function resetButton() {
@@ -335,13 +313,8 @@
       const btn = $('btnHoldMic');
       const oldId = activePointerId;
       activePointerId = null;
-
       if (oldId !== null) {
-        try {
-          if (btn.hasPointerCapture(oldId)) {
-            btn.releasePointerCapture(oldId);
-          }
-        } catch (e) {}
+        try { if (btn.hasPointerCapture(oldId)) btn.releasePointerCapture(oldId); } catch (e) {}
       }
     }
 
@@ -354,68 +327,41 @@
     }
 
     // ============================================================
-    // 2. ตรวจสอบเบราว์เซอร์
+    // 2. ตรวจสอบเบราว์เซอร์และไมค์
     // ============================================================
-
     function checkEnvironment() {
       const secure = window.isSecureContext === true;
       const supported = typeof SpeechRecognitionAPI === 'function';
 
-      if (!secure) {
-        setVoiceStatus('กรุณาเปิดเว็บไซต์ผ่าน HTTPS');
-      } else if (!supported) {
-        setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition');
-      } else {
-        setVoiceStatus('พร้อมใช้งาน — กดไมค์ค้างเพื่อพูด');
-      }
+      if (!secure) setVoiceStatus('กรุณาเปิดเว็บไซต์ผ่าน HTTPS');
+      else if (!supported) setVoiceStatus('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition');
+      else setVoiceStatus('พร้อมใช้งาน — กดไมค์ค้างเพื่อพูด');
 
       setSpeechStatus(
         supported ? 'พบ Speech Recognition API' : 'ไม่พบ Speech Recognition API',
         supported ? 'ok' : 'bad'
       );
-
       $('btnHoldMic').disabled = !secure || !supported;
     }
-
-    // ============================================================
-    // 3. ทดสอบไมโครโฟน
-    // ============================================================
 
     async function testMicrophone() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setMicStatus('เบราว์เซอร์ไม่รองรับการตรวจสอบไมค์', 'bad');
         return;
       }
-
       $('btnTestMic').disabled = true;
       setMicStatus('กำลังขอสิทธิ์ไมโครโฟน...', 'warn');
-
       let stream = null;
-
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: false
-        });
-
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         const tracks = stream.getAudioTracks();
-
         if (!tracks.length) {
           setMicStatus('ไม่พบอุปกรณ์ไมโครโฟน', 'bad');
           return;
         }
-
-        setMicStatus(
-          'เชื่อมต่อไมค์ได้: ' + (tracks[0].label || 'ไมโครโฟน'),
-          'ok'
-        );
-
+        setMicStatus('เชื่อมต่อไมค์ได้: ' + (tracks[0].label || 'ไมโครโฟน'), 'ok');
       } catch (err) {
-        setMicStatus(
-          'เปิดไมค์ไม่สำเร็จ: ' + err.name + ' — ' + (err.message || ''),
-          'bad'
-        );
-
+        setMicStatus('เปิดไมค์ไม่สำเร็จ: ' + err.name + ' — ' + (err.message || ''), 'bad');
       } finally {
         if (stream) stream.getTracks().forEach(t => t.stop());
         $('btnTestMic').disabled = false;
@@ -423,43 +369,36 @@
     }
 
     // ============================================================
-    // 4. แปลงเลขไทย
+    // 3. แปลงตัวเลขไทยและวิเคราะห์คำสั่ง
     // ============================================================
-
-    const THAI_DIGITS = {
-      'ศูนย์':0, 'หนึ่ง':1, 'เอ็ด':1,
-      'สอง':2, 'ยี่':2, 'สาม':3,
-      'สี่':4, 'ห้า':5, 'หก':6,
-      'เจ็ด':7, 'แปด':8, 'เก้า':9
+    const THAI_UNIT_MAP = {
+      'ศูนย์': 0, 'หนึ่ง': 1, 'เอ็ด': 1, 'นึง': 1,
+      'สอง': 2, 'ยี่': 2, 'สาม': 3, 'สี่': 4, 'ห้า': 5,
+      'หก': 6, 'เจ็ด': 7, 'แปด': 8, 'เก้า': 9
     };
 
-    function thaiNumberToken(token) {
-      if (/^\d+$/.test(token)) return parseInt(token, 10);
-
-      if (/^[๐-๙]+$/.test(token)) {
-        return parseInt(token.replace(/[๐-๙]/g, c =>
-          String('๐๑๒๓๔๕๖๗๘๙'.indexOf(c))
-        ), 10);
-      }
-
-      return Object.prototype.hasOwnProperty.call(THAI_DIGITS, token)
-        ? THAI_DIGITS[token]
-        : null;
-    }
-
     function normalizeThaiDigits(text) {
-      return String(text || '').replace(/[๐-๙]/g, c =>
-        String('๐๑๒๓๔๕๖๗๘๙'.indexOf(c))
-      );
+      return String(text || '').replace(/[๐-๙]/g, c => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(c)));
     }
 
-    function parseNumberToken(token) {
-      return thaiNumberToken(token);
-    }
+    function parseThaiNumberPhrase(phrase) {
+      const clean = normalizeThaiDigits(phrase).trim();
+      if (!clean) return null;
+      if (/^\d+$/.test(clean)) return parseInt(clean, 10);
 
-    // ============================================================
-    // 5. วิเคราะห์คำสั่ง
-    // ============================================================
+      let total = 0;
+      let current = 0;
+      const tokens = clean.match(/พัน|ร้อย|สิบ|ศูนย์|เอ็ด|หนึ่ง|นึง|ยี่|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า/g);
+      if (!tokens || !tokens.length) return null;
+
+      for (const tok of tokens) {
+        if (tok === 'พัน') { total += (current || 1) * 1000; current = 0; }
+        else if (tok === 'ร้อย') { total += (current || 1) * 100; current = 0; }
+        else if (tok === 'สิบ') { total += (current || 1) * 10; current = 0; }
+        else if (Object.prototype.hasOwnProperty.call(THAI_UNIT_MAP, tok)) current += THAI_UNIT_MAP[tok];
+      }
+      return total + current;
+    }
 
     function parseCommandLocal(rawText) {
       const original = String(rawText || '').trim();
@@ -470,134 +409,82 @@
         .replace(/\s+/g, ' ')
         .trim();
 
-      // ตัวเลขหลายลำดับ เช่น ลำดับที่ 1 2 3
-      const marker = /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)\s*/;
-      const markerMatch = text.match(marker);
+      const endKeywords = /(?:สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด)/;
 
-      if (markerMatch) {
-        const start = markerMatch.index + markerMatch[0].length;
-        const tail = text.slice(start).trim();
+      // ช่วงลำดับ เช่น "1 ถึง สุดท้าย", "1 ถึง 54", "คนที่ 5 ถึง 10"
+      const rangeMatch = text.match(
+        /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)\s*(?:ถึง|จนถึง|-|–|~)\s*(สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด|\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/
+      );
 
-        // ช่วงลำดับ เช่น 1 ถึง 3
-        const rangeMatch = tail.match(
-          /^(\d+|ศูนย์|หนึ่ง|เอ็ด|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ยี่สิบ|สามสิบ)\s*(?:ถึง|จนถึง|-|–)\s*(\d+|ศูนย์|หนึ่ง|เอ็ด|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ยี่สิบ|สามสิบ)/
-        );
-
-        if (rangeMatch) {
-          const from = parseNumberToken(rangeMatch[1]);
-          const to = parseNumberToken(rangeMatch[2]);
-
-          if (from > 0 && to > 0) {
+      if (rangeMatch) {
+        const fromNum = parseThaiNumberPhrase(rangeMatch[1]);
+        const rawTo = rangeMatch[2];
+        if (fromNum && fromNum > 0) {
+          if (endKeywords.test(rawTo)) {
+            return { type: 'range', fromOrder: fromNum, toOrder: 'last', toLast: true, spokenText: original };
+          }
+          const toNum = parseThaiNumberPhrase(rawTo);
+          if (toNum && toNum > 0) {
             return {
               type: 'range',
-              fromOrder: from,
-              toOrder: to,
+              fromOrder: Math.min(fromNum, toNum),
+              toOrder: Math.max(fromNum, toNum),
               spokenText: original
             };
           }
         }
+      }
 
-        // หลายลำดับ เช่น 1 2 3 หรือ หนึ่ง สอง สาม
-        const tokens = tail.match(
-          /\d+|ศูนย์|เอ็ด|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า/g
-        ) || [];
-
-        const nums = tokens
-          .map(parseNumberToken)
-          .filter(n => n !== null && n > 0);
-
+      // หลายลำดับ เช่น ลำดับที่ 1 2 3
+      const multiMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)\s+([\d\s,]+)/);
+      if (multiMatch) {
+        const nums = (multiMatch[1].match(/\d+/g) || []).map(n => parseInt(n, 10)).filter(n => n > 0);
         if (nums.length >= 2) {
-          return {
-            type: 'list_orders',
-            orderNumbers: [...new Set(nums)],
-            spokenText: original
-          };
-        }
-
-        if (nums.length === 1) {
-          return {
-            type: 'order',
-            orderNumber: nums[0],
-            spokenText: original
-          };
+          return { type: 'list_orders', orderNumbers: [...new Set(nums)], spokenText: original };
         }
       }
 
+      // ยอดรวม / จำนวนคน
       if (
-        (text.includes('จำนวนคน') || text.includes('กี่คน') ||
-         text.includes('ยอดรวม') || text.includes('ทั้งหมด')) &&
-        (text.includes('ร่วมงาน') || text.includes('มาร่วม') ||
-         text.includes('ลงทะเบียน') || text.includes('ทั้งหมด')) &&
-        !text.includes('สาขา') && !text.includes('แผนก') &&
-        !text.includes('สุ่ม') && !text.includes('ถึง')
+        (text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม')) &&
+        !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม')
       ) {
         return { type: 'total', spokenText: original };
       }
 
-      if (
-        (text.includes('สาขา') || text.includes('แผนก')) &&
-        (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))
-      ) {
+      // แผนก/สาขา น้อยสุด - มากสุด
+      if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
         return { type: 'least_dept', spokenText: original };
       }
-
-      if (
-        (text.includes('สาขา') || text.includes('แผนก')) &&
-        (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') ||
-         text.includes('มากสุด') || text.includes('เยอะสุด'))
-      ) {
+      if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('มากที่สุด') || text.includes('เยอะที่สุด') || text.includes('มากสุด') || text.includes('เยอะสุด'))) {
         return { type: 'top_dept', spokenText: original };
       }
 
-      const range = text.match(/(\d+)\s*(?:ถึง|จนถึง|-|–)\s*(\d+)/);
-
-      if (range) {
-        return {
-          type: 'range',
-          fromOrder: parseInt(range[1], 10),
-          toOrder: parseInt(range[2], 10),
-          spokenText: original
-        };
-      }
-
+      // สุ่มพนักงาน
       if (text.includes('สุ่ม')) {
         const countMatch = text.match(/\d+/);
-        return {
-          type: 'random',
-          count: countMatch ? parseInt(countMatch[0], 10) : 1,
-          spokenText: original
-        };
+        return { type: 'random', count: countMatch ? parseInt(countMatch[0], 10) : 1, spokenText: original };
       }
 
+      // ค้นหาชื่อ
       const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
-
       if (nameMatch && nameMatch[1]) {
-        return {
-          type: 'name',
-          nameQuery: nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim(),
-          spokenText: original
-        };
+        return { type: 'name', nameQuery: nameMatch[1].replace(/(?:หน่อย|ครับ|ค่ะ|นะ)$/g, '').trim(), spokenText: original };
       }
 
-      const orderMatch = text.match(
-        /(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+)/
-      );
-
+      // ลำดับเดียว
+      const orderMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/);
       if (orderMatch) {
-        return {
-          type: 'order',
-          orderNumber: parseInt(orderMatch[1], 10),
-          spokenText: original
-        };
+        const num = parseThaiNumberPhrase(orderMatch[1]);
+        if (num && num > 0) return { type: 'order', orderNumber: num, spokenText: original };
       }
 
       return { type: 'ai', spokenText: original };
     }
 
     // ============================================================
-    // 6. Speech Recognition
+    // 4. Speech Recognition (เร็วขึ้น + รองรับพูดซ้ำ)
     // ============================================================
-
     function createRecognition() {
       if (!SpeechRecognitionAPI) return null;
 
@@ -606,7 +493,7 @@
 
       rec.lang = 'th-TH';
       rec.interimResults = true;
-      rec.continuous = false;
+      rec.continuous = true;
       rec.maxAlternatives = 1;
 
       sessionFinalTranscript = '';
@@ -614,12 +501,10 @@
 
       rec.onstart = function() {
         if (recognition !== rec) return;
-
         isRecognizing = true;
         startPending = false;
-
-        setSpeechStatus('กำลังฟังเสียงภาษาไทย', 'ok');
-        setVoiceStatus('กำลังฟัง — เว้นช่วงพูดได้ และยังคงกดปุ่มค้างไว้');
+        setSpeechStatus('กำลังฟังเสียงภาษาไทย (รอบที่ ' + mySession + ')', 'ok');
+        setVoiceStatus('กำลังฟัง — ปล่อยปุ่มเพื่อส่ง');
 
         if (!isHolding && shouldFinalize) {
           try { rec.stop(); } catch (e) {}
@@ -634,28 +519,20 @@
 
         for (let i = 0; i < event.results.length; i++) {
           const result = event.results[i];
-          const transcript = result && result[0]
-            ? String(result[0].transcript || '').trim()
-            : '';
-
+          const transcript = result && result[0] ? String(result[0].transcript || '').trim() : '';
           if (!transcript) continue;
-
           if (result.isFinal) finals.push(transcript);
           else interims.push(transcript);
         }
 
-        // สร้างข้อความของ session ปัจจุบันใหม่จากผลลัพธ์ทั้งหมด
         sessionFinalTranscript = finals.join(' ').trim();
         sessionInterimTranscript = interims.join(' ').trim();
-
         updateTranscriptPreview();
       };
 
       rec.onerror = function(event) {
         if (recognition !== rec) return;
-
         const code = event.error || 'unknown';
-
         setActionResult('Speech Recognition: ' + code);
 
         if (
@@ -677,34 +554,25 @@
 
       rec.onend = function() {
         if (recognition !== rec) return;
-
         isRecognizing = false;
         startPending = false;
 
-        // รวม Final ของ session ที่เพิ่งจบเข้า transcript หลัก
         if (sessionFinalTranscript) {
-          allFinalTranscript = [
-            allFinalTranscript,
-            sessionFinalTranscript
-          ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+          allFinalTranscript = [allFinalTranscript, sessionFinalTranscript]
+            .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
         }
-
         sessionFinalTranscript = '';
         sessionInterimTranscript = '';
-
         updateTranscriptPreview();
 
         if (isHolding && !shouldFinalize && !hasProcessed) {
-          // Safari หยุด session เองขณะยังกดค้าง:
-          // เริ่ม session ใหม่โดยไม่ล้างข้อความก่อนหน้า
           setVoiceStatus('กำลังเริ่มฟังเสียงต่อ...');
           restartTimer = setTimeout(function() {
             restartTimer = null;
             if (isHolding && !shouldFinalize && !hasProcessed) {
               startRecognitionSession();
             }
-          }, 300);
-
+          }, 80);
           return;
         }
 
@@ -724,7 +592,6 @@
       if (startPending || isRecognizing) return;
 
       const rec = createRecognition();
-
       if (!rec) {
         setSpeechStatus('ไม่สามารถสร้าง Speech Recognition ได้', 'bad');
         return;
@@ -739,10 +606,8 @@
         startPending = false;
         isRecognizing = false;
         recognition = null;
-
-        // ถ้า Safari ยังปิด session ก่อนหน้าไม่เสร็จ ให้ลองใหม่
         if (isHolding && !shouldFinalize) {
-          restartTimer = setTimeout(startRecognitionSession, 500);
+          restartTimer = setTimeout(startRecognitionSession, 180);
         } else {
           setVoiceStatus('เริ่มระบบรับเสียงไม่สำเร็จ: ' + err.message);
         }
@@ -750,22 +615,14 @@
     }
 
     // ============================================================
-    // 7. เริ่มกดค้าง / ปล่อยปุ่ม
+    // 5. เริ่มกดค้าง / ปล่อยปุ่ม
     // ============================================================
-
     function startHoldSpeak(event) {
       if (event) event.preventDefault();
-
       if (isHolding) return;
 
       clearTimers();
-
-      // ยกเลิก session เก่าถ้ามี
-      if (recognition) {
-        const old = recognition;
-        recognition = null;
-        stopRecognitionObject(old, true);
-      }
+      cleanupRecognition(true);
 
       isHolding = true;
       shouldFinalize = false;
@@ -782,50 +639,28 @@
 
       $('btnHoldMic').classList.add('recording');
       $('btnMicText').textContent = 'ปล่อยปุ่มเพื่อส่ง';
-
       setVoiceStatus('กำลังเริ่มรับเสียง...');
       startRecognitionSession();
     }
 
     function stopHoldSpeak(event) {
       if (event) event.preventDefault();
-
       if (!isHolding || shouldFinalize) return;
 
       isHolding = false;
       shouldFinalize = true;
 
-      clearTimeout(restartTimer);
-      restartTimer = null;
-
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
       resetPointer();
       resetButton();
 
       setVoiceStatus('ปล่อยปุ่มแล้ว — กำลังสรุปข้อความเสียง...');
 
-      if (recognition && isRecognizing) {
-        try {
-          recognition.stop();
-        } catch (e) {
-          finalizeCommand();
-        }
-
+      if (recognition && (isRecognizing || startPending)) {
+        try { recognition.stop(); } catch (e) { finalizeCommand(); return; }
         finalizeTimer = setTimeout(function() {
-          if (!hasProcessed) {
-            finalizeCommand();
-          }
-        }, 2500);
-
-      } else if (recognition && startPending) {
-        finalizeTimer = setTimeout(function() {
-          if (!hasProcessed) {
-            if (recognition) {
-              stopRecognitionObject(recognition, false);
-            }
-            finalizeCommand();
-          }
-        }, 2500);
-
+          if (!hasProcessed) finalizeCommand();
+        }, 450);
       } else {
         finalizeCommand();
       }
@@ -833,38 +668,30 @@
 
     function finalizeCommand() {
       if (hasProcessed) return;
-
       hasProcessed = true;
       clearTimers();
 
-      // รวม Final และ Interim ล่าสุด
-      const finalText = [
-        allFinalTranscript,
-        sessionFinalTranscript,
-        sessionInterimTranscript
-      ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-
+      const finalText = getTranscriptSoFar();
       $('transcriptText').textContent = finalText || '-';
+
+      cleanupRecognition(true);
 
       if (!finalText) {
         setVoiceStatus('ไม่พบข้อความเสียง — กรุณาลองพูดใหม่');
         setActionResult('ไม่พบข้อความจาก Speech Recognition');
-        cleanupRecognition();
         return;
       }
 
-      cleanupRecognition();
       runCommandFromText(finalText);
     }
 
-    function cleanupRecognition() {
+    function cleanupRecognition(resetBtnState) {
       isHolding = false;
       shouldFinalize = false;
       isRecognizing = false;
       startPending = false;
-
       resetPointer();
-      resetButton();
+      if (resetBtnState) resetButton();
 
       if (recognition) {
         const old = recognition;
@@ -874,19 +701,15 @@
     }
 
     // ============================================================
-    // 8. ส่งคำสั่งไป Apps Script ผ่าน Form POST + iframe
+    // 6. ส่งคำสั่งไป Apps Script ผ่าน Form POST + iframe
     // ============================================================
-
     function sendCommandToServer(cmd) {
-      if (
-        !WEB_APP_URL ||
-        WEB_APP_URL.indexOf('/exec') === -1 ||
-        WEB_APP_URL.includes('ใส่_URL')
-      ) {
+      if (!WEB_APP_URL || WEB_APP_URL.indexOf('/exec') === -1) {
         setVoiceStatus('ยังไม่ได้ตั้งค่า Apps Script URL');
-        setActionResult('กรุณาใส่ URL ของ Web App ในตัวแปร WEB_APP_URL');
         return;
       }
+
+      const payloadObj = Object.assign({}, cmd, { sentAt: Date.now() });
 
       const form = document.createElement('form');
       form.method = 'POST';
@@ -899,96 +722,65 @@
       const input = document.createElement('input');
       input.type = 'hidden';
       input.name = 'cmd';
-      input.value = JSON.stringify(cmd);
+      input.value = JSON.stringify(payloadObj);
 
       form.appendChild(input);
       document.body.appendChild(form);
 
       setVoiceStatus('กำลังส่งคำสั่งไปยัง Apps Script...');
-      setActionResult('ส่งคำสั่งแล้ว — กำลังรอหน้า Show.html อัปเดต');
+      setActionResult('ส่งแล้ว: ' + JSON.stringify(payloadObj));
 
       form.submit();
+      setTimeout(() => form.remove(), 1500);
 
-      setTimeout(function() {
-        form.remove();
-      }, 3000);
+      if (typeof BroadcastChannel !== 'undefined') {
+        try { new BroadcastChannel('YKT_VOICE_CMD_V1').postMessage({ command: payloadObj }); } catch (e) {}
+      }
 
-      // ไม่สามารถอ่านผลตอบกลับใน iframe ข้ามโดเมนได้
-      // จึงไม่แสดงข้อความว่าสำเร็จจนกว่าจะตรวจพบผลที่หน้า Show
-      setVoiceStatus('ส่งคำขอแล้ว — กรุณาตรวจสอบหน้า Show.html');
+      setVoiceStatus('ส่งคำขอแล้ว — ตรวจสอบหน้า Show.html');
     }
 
     function runCommandFromText(rawText) {
       const original = String(rawText || '').trim();
-
       if (!original) {
         setActionResult('กรุณาพูดหรือพิมพ์คำสั่งก่อน');
         return;
       }
-
       $('transcriptText').textContent = original;
-
-      // สำคัญ: parse จากข้อความดิบก่อน normalize
       const cmd = parseCommandLocal(original);
-
       if (!cmd) {
         setActionResult('ไม่เข้าใจคำสั่ง กรุณาลองใหม่');
         return;
       }
-
-      setActionResult('กำลังประมวลผล: ' + original);
       sendCommandToServer(cmd);
     }
 
     // ============================================================
-    // 9. ผูกปุ่มและ Pointer Events
+    // 7. ผูกปุ่มและ Events
     // ============================================================
-
     const btnHold = $('btnHoldMic');
 
     btnHold.addEventListener('pointerdown', function(event) {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       if (activePointerId !== null || isHolding) return;
-
       activePointerId = event.pointerId;
-
-      try {
-        btnHold.setPointerCapture(event.pointerId);
-      } catch (e) {}
-
+      try { btnHold.setPointerCapture(event.pointerId); } catch (e) {}
       startHoldSpeak(event);
     });
 
     function handlePointerRelease(event) {
       if (activePointerId === null) return;
-
-      if (
-        event &&
-        event.pointerId !== undefined &&
-        event.pointerId !== activePointerId
-      ) return;
-
+      if (event && event.pointerId !== undefined && event.pointerId !== activePointerId) return;
       stopHoldSpeak(event);
     }
 
     btnHold.addEventListener('pointerup', handlePointerRelease);
     btnHold.addEventListener('pointercancel', handlePointerRelease);
-
-    // ห้ามใช้ lostpointercapture เป็นการปล่อยปุ่ม
-    // เพราะอาจเกิดจากการเปลี่ยน capture ระหว่างใช้งาน
-    btnHold.addEventListener('lostpointercapture', function() {
-      // ไม่ทำอะไร
-    });
+    btnHold.addEventListener('lostpointercapture', function() {});
 
     document.addEventListener('visibilitychange', function() {
-      if (document.hidden && isHolding) {
-        stopHoldSpeak();
-      }
+      if (document.hidden && isHolding) stopHoldSpeak();
     });
-
-    // ============================================================
-    // 10. ช่องพิมพ์คำสั่งและปุ่มทดสอบ
-    // ============================================================
 
     $('btnTestMic').addEventListener('click', testMicrophone);
 
@@ -1003,20 +795,11 @@
       }
     });
 
-    // ============================================================
-    // 11. ลิงก์หน้า Show
-    // ============================================================
-
-    if (
-      WEB_APP_URL &&
-      WEB_APP_URL.indexOf('/exec') !== -1 &&
-      !WEB_APP_URL.includes('ใส่_URL')
-    ) {
+    if (WEB_APP_URL && WEB_APP_URL.indexOf('/exec') !== -1) {
       $('showPageLink').href = WEB_APP_URL + '?page=Show.html';
     }
 
     checkEnvironment();
-
   </script>
 </body>
 </html>
