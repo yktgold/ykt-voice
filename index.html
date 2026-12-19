@@ -391,7 +391,7 @@
       return total + current;
     }
 
-    function parseCommandLocal(rawText) {
+function parseCommandLocal(rawText) {
       const original = String(rawText || '').trim();
       if (!original) return null;
 
@@ -401,10 +401,11 @@
         .replace(/\s+/g, ' ')
         .trim();
 
-      const endKeywords = /(?:สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด)/;
+      const endKeywords = /(?:สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด)/;
 
+      // 1) ช่วงลำดับ เช่น "1 ถึง 54", "1 ถึงลำดับสุดท้าย", "แสดงจำนวนพนักงานทั้งหมด ตั้งแต่ลำดับที่ 1 ถึงลำดับที่ 54"
       const rangeMatch = text.match(
-        /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)\s*(?:ถึง|จนถึง|-|–|~)\s*(สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|ทั้งหมด|\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/
+        /(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)?\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)\s*(?:ถึง|จนถึง|-|–|~)\s*(?:ลำดับ(?:\s*ที่)?|คนที่)?\s*(สุดท้าย|ล่าสุด|คนสุดท้าย|ลำดับสุดท้าย|ท้ายสุด|\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/
       );
 
       if (rangeMatch) {
@@ -426,6 +427,22 @@
         }
       }
 
+      // 2) แสดงพนักงานทั้งหมด / รูปพนักงานทั้งหมด
+      if (
+        (text.includes('พนักงานทั้งหมด') || text.includes('รูปพนักงานทั้งหมด') || text.includes('ทั้งหมดที่ลงทะเบียน')) &&
+        !text.includes('จำนวนคน') && !text.includes('กี่คน') && !text.includes('ยอดรวม')
+      ) {
+        return {
+          type: 'all',
+          fromOrder: 1,
+          toOrder: 'last',
+          toLast: true,
+          withPhoto: text.includes('รูป'),
+          spokenText: original
+        };
+      }
+
+      // 3) หลายลำดับ เช่น ลำดับที่ 1 2 3
       const multiMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|คนที่|หมายเลข|เลขที่)\s+([\d\s,]+)/);
       if (multiMatch) {
         const nums = (multiMatch[1].match(/\d+/g) || []).map(n => parseInt(n, 10)).filter(n => n > 0);
@@ -434,6 +451,7 @@
         }
       }
 
+      // 4) ยอดรวม / จำนวนคน
       if (
         (text.includes('จำนวนคน') || text.includes('กี่คน') || text.includes('ยอดรวม')) &&
         !text.includes('สาขา') && !text.includes('แผนก') && !text.includes('สุ่ม')
@@ -441,6 +459,7 @@
         return { type: 'total', spokenText: original };
       }
 
+      // 5) แผนก/สาขา น้อยสุด - มากสุด
       if ((text.includes('สาขา') || text.includes('แผนก')) && (text.includes('น้อยที่สุด') || text.includes('น้อยสุด'))) {
         return { type: 'least_dept', spokenText: original };
       }
@@ -448,16 +467,19 @@
         return { type: 'top_dept', spokenText: original };
       }
 
+      // 6) สุ่มพนักงาน
       if (text.includes('สุ่ม')) {
         const countMatch = text.match(/\d+/);
         return { type: 'random', count: countMatch ? parseInt(countMatch[0], 10) : 1, spokenText: original };
       }
 
+      // 7) ค้นหาชื่อ
       const nameMatch = text.match(/(?:ค้นหาชื่อ|หาชื่อ|ชื่อ)\s+(.+)$/);
       if (nameMatch && nameMatch[1]) {
         return { type: 'name', nameQuery: nameMatch[1].trim(), spokenText: original };
       }
 
+      // 8) ลำดับเดียว
       const orderMatch = text.match(/(?:ลำดับ(?:\s*ที่)?|หมายเลข|เลขที่|คนที่)\s*(\d+|[ศูนย์หนึ่งเอ็ดนึงยี่สองสามสี่ห้าหกเจ็ดแปดเก้าสิบร้อยพัน]+)/);
       if (orderMatch) {
         const num = parseThaiNumberPhrase(orderMatch[1]);
